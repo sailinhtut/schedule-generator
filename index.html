@@ -758,6 +758,79 @@
 				background: var(--color-canvas-subtle);
 				border-color: var(--color-border-default);
 			}
+			.tg-btn {
+				background: #2ca5e0;
+				border: 1px solid #1a8fc5;
+				color: #fff;
+				padding: 5px 12px;
+				border-radius: var(--radius-sm);
+				font-family: 'DM Mono', monospace;
+				font-size: 11px;
+				font-weight: 500;
+				cursor: pointer;
+				transition: all 0.15s;
+				display: flex;
+				align-items: center;
+				gap: 5px;
+				box-shadow: var(--shadow-sm);
+			}
+			.tg-btn:hover { background: #1a8fc5; }
+			.tg-btn:disabled { opacity: 0.6; cursor: default; }
+			.tg-btn.tg-btn-outline {
+				background: transparent;
+				color: #2ca5e0;
+				border-color: #2ca5e0;
+			}
+			.tg-btn.tg-btn-outline:hover {
+				background: #eaf6fd;
+			}
+			.output-btn-group {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 6px;
+				align-items: center;
+			}
+			@media (max-width: 540px) {
+				.output-btn-group {
+					flex-direction: column;
+					width: 100%;
+				}
+				.output-btn-group .copy-btn,
+				.output-btn-group .tg-btn {
+					width: 100%;
+					justify-content: center;
+				}
+			}
+			.tg-settings {
+				background: var(--color-canvas-inset);
+				border: 1px solid var(--color-border-default);
+				border-radius: var(--radius-md);
+				padding: 12px 16px;
+				margin-bottom: 16px;
+				display: flex;
+				flex-wrap: wrap;
+				gap: 10px;
+				align-items: flex-end;
+			}
+			.tg-settings label {
+				font-size: 11px;
+				color: var(--color-fg-muted);
+				display: flex;
+				flex-direction: column;
+				gap: 4px;
+				flex: 1;
+				min-width: 160px;
+			}
+			.tg-settings input {
+				background: var(--color-canvas-default);
+				border: 1px solid var(--color-border-default);
+				border-radius: var(--radius-sm);
+				padding: 5px 8px;
+				font-family: 'DM Mono', monospace;
+				font-size: 11px;
+				color: var(--color-fg-default);
+				width: 100%;
+			}
 
 			.output-content {
 				padding: 16px;
@@ -1034,25 +1107,35 @@
 
 			<!-- Output -->
 			<div class="output-card" id="outputCard">
-				<div class="output-header">
+				<div class="output-header" style="flex-direction:column;align-items:flex-start;gap:10px;">
 					<div class="output-title">
 						<span class="lbl-my">Generated Schedule</span>
 						<span class="lbl-jp">生成されたスケジュール</span>
 					</div>
-					<button class="copy-btn" onclick="copySchedule()">
-						<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-							<path
-								d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z"
-							/>
-							<path
-								d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"
-							/>
-						</svg>
-						Copy
-					</button>
+					<div class="output-btn-group" style="width:100%">
+						<button class="copy-btn" onclick="copySchedule()">
+							<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+								<path
+									d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z"
+								/>
+								<path
+									d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"
+								/>
+							</svg>
+							Copy
+						</button>
+						<button class="tg-btn" id="tgSendBtn" onclick="sendToTelegram()">
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.894 8.221-1.97 9.28c-.145.658-.537.818-1.084.508l-3-2.21-1.447 1.394c-.16.16-.295.295-.605.295l.213-3.053 5.56-5.023c.242-.213-.054-.333-.373-.12L7.19 13.4l-2.96-.924c-.643-.204-.657-.643.136-.953l11.57-4.461c.537-.194 1.006.131.958.159z"/></svg>
+							Send to Telegram
+						</button>
+						<a class="tg-btn tg-btn-outline" id="tgVisitBtn" href="#" target="_blank" style="display:none;text-decoration:none;" onclick="this.href=TG_CHANNEL_URL">
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.894 8.221-1.97 9.28c-.145.658-.537.818-1.084.508l-3-2.21-1.447 1.394c-.16.16-.295.295-.605.295l.213-3.053 5.56-5.023c.242-.213-.054-.333-.373-.12L7.19 13.4l-2.96-.924c-.643-.204-.657-.643.136-.953l11.57-4.461c.537-.194 1.006.131.958.159z"/></svg>
+							Visit Channel
+						</a>
+					</div>
 				</div>
 				<div class="output-content">
-					<div class="output-text" id="outputText"></div>
+<div class="output-text" id="outputText"></div>
 					<div class="preview-table-wrap">
 						<table class="preview-table">
 							<thead>
@@ -1089,6 +1172,12 @@
 
 		<script>
 			// ── Constants ─────────────────────────────────────────────────────
+			// ── Telegram Config ───────────────────────────────────────────────
+			const TG_TOKEN = '8619841441:AAGByH8QXMmdinrrEn6uTxoI6w2vBkgmFWo';
+			const TG_CHAT_ID = '-1004399949863';
+			const TG_CHANNEL_URL = 'https://t.me/htethtetworkschedule';
+			// ─────────────────────────────────────────────────────────────────
+
 			const DAYS_MY = [
 				'တနင်္လာ',
 				'အင်္ဂါ',
@@ -1640,6 +1729,42 @@
 							btn.style.borderColor = '';
 						}, 2000);
 					});
+			}
+
+			// ── Telegram ──────────────────────────────────────────────────────
+			async function sendToTelegram() {
+				const btn = document.getElementById('tgSendBtn');
+				const text = document.getElementById('outputText').textContent.trim();
+
+				if (!text) { alert('Generate a schedule first.'); return; }
+
+				btn.disabled = true;
+				const origHTML = btn.innerHTML;
+				btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.894 8.221-1.97 9.28c-.145.658-.537.818-1.084.508l-3-2.21-1.447 1.394c-.16.16-.295.295-.605.295l.213-3.053 5.56-5.023c.242-.213-.054-.333-.373-.12L7.19 13.4l-2.96-.924c-.643-.204-.657-.643.136-.953l11.57-4.461c.537-.194 1.006.131.958.159z"/></svg> Sending…`;
+
+				try {
+					const res = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendMessage`, {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ chat_id: TG_CHAT_ID, text }),
+					});
+					const data = await res.json();
+					if (data.ok) {
+						btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z"/></svg> Sent!`;
+						btn.style.background = '#1a7f37';
+						const visitBtn = document.getElementById('tgVisitBtn');
+						visitBtn.style.display = 'flex';
+						setTimeout(() => { btn.innerHTML = origHTML; btn.style.background = ''; btn.disabled = false; }, 2500);
+					} else {
+						alert('Telegram error: ' + (data.description || JSON.stringify(data)));
+						btn.innerHTML = origHTML;
+						btn.disabled = false;
+					}
+				} catch (e) {
+					alert('Network error: ' + e.message);
+					btn.innerHTML = origHTML;
+					btn.disabled = false;
+				}
 			}
 
 			// ── Init ──────────────────────────────────────────────────────────

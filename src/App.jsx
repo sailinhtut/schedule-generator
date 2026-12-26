@@ -923,11 +923,11 @@ export default function App() {
             </div>
 
             <div className="ai-tools-row">
+              <button type="button" className="ai-tool-btn" onClick={copyPromptInstruction}>
+                ⧉ {isJP ? 'JSONプロンプト' : 'Copy JSON Prompt'}
+              </button>
               <button type="button" className="ai-tool-btn" onClick={copyDirectMyJpPrompt}>
                 ⧉ {isJP ? 'MY+JP直接出力' : 'Copy MY+JP Prompt'}
-              </button>
-               <button type="button" className="ai-tool-btn" onClick={copyPromptInstruction}>
-                ⧉ {isJP ? 'JSONプロンプト' : 'Copy JSON Prompt'}
               </button>
               <button
                 type="button"

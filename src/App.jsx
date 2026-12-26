@@ -338,27 +338,6 @@ export default function App() {
     showToast(label);
   }
 
-  async function sendToTelegram(textOverride) {
-    const token = import.meta.env.VITE_TELEGRAM_BOT_TOKEN;
-    const chatId = import.meta.env.VITE_TELEGRAM_CHAT_ID;
-    const text = (textOverride ?? activeOutput.text).trim();
-    if (!text) {
-      window.alert(isJP ? 'まずスケジュールを生成してください。' : 'Generate a schedule first.');
-      return;
-    }
-    if (!token || !chatId) {
-      window.alert('Telegram is not configured. Set VITE_TELEGRAM_BOT_TOKEN and VITE_TELEGRAM_CHAT_ID.');
-      return;
-    }
-    const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text }),
-    });
-    const data = await response.json();
-    if (!data.ok) throw new Error(data.description || 'Telegram request failed');
-  }
-
   function downloadCroppedImage() {
     const src = cropEnabled && croppedPreview ? croppedPreview.dataUrl : image;
     if (!src) return;
@@ -1292,25 +1271,6 @@ export default function App() {
                 >
                   Copy {isJP ? 'JP' : 'MY'}
                 </button>
-                <button
-                  className="tg-btn"
-                  onClick={() =>
-                    sendToTelegram()
-                      .then(() => showToast('Sent'))
-                      .catch((error) => showToast(error.message, 'error'))
-                  }
-                >
-                  Send to Telegram
-                </button>
-                <a
-                  className="tg-btn tg-btn-outline"
-                  href={import.meta.env.VITE_TELEGRAM_CHANNEL_URL || '#'}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ textDecoration: 'none' }}
-                >
-                  Visit Channel
-                </a>
               </div>
             </div>
 

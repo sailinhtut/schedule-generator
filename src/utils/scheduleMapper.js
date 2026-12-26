@@ -159,8 +159,8 @@ function splitPaintedHoursIntoRuns(paintedHours) {
   return runs.map(([sIdx, eIdx]) => {
     const firstHour = DAY_SLOT_ORDER[sIdx];
     const lastHour = DAY_SLOT_ORDER[eIdx];
-    // Each painted cell is a 1-hour slot starting at that row label, so end = (last + 1) % 24.
-    const endHour = (lastHour + 1) % 24;
+    // Use the exact last painted hour, with ONE exception: 2:00 -> 3:00 (store closing time).
+    const endHour = lastHour === 2 ? 3 : lastHour;
     return {
       startH24: String(firstHour).padStart(2, '0'),
       startM: '00',

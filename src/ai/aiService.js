@@ -87,18 +87,14 @@ Read the attached image VERY CAREFULLY and extract the exact colored shift rows 
    \`9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3\`
    (where \`9\` = 09:00 AM, \`12\` = 12:00 PM noon, \`23\` = 23:00 / 11 PM, \`0\` = 00:00 midnight, \`1\` = 01:00 AM next day, \`2\` = 02:00 AM next day, \`3\` = 03:00 AM next day).
 3. Inside each cell, the hour number itself is printed (e.g., \`11\`, \`12\`, ..., \`23\`, \`0\`, \`1\`, \`2\`, \`3\`).
-4. **Each colored cell represents 1 FULL HOUR starting at its row label:**
-   - Red cell \`11\` = working 11:00–12:00
-   - Red cell \`16\` = working 16:00–17:00
-   - Red cell \`23\` = working 23:00–00:00
-   - Red cell \`0\`  = working 00:00–01:00 (midnight)
-   - Red cell \`1\`  = working 01:00–02:00 (next morning)
-   - Red cell \`2\`  = working 02:00–03:00 (next morning)
-   - Red cell \`3\`  = working 03:00–04:00 (next morning)
-   - Therefore: **start = FIRST colored cell's hour**, **end = (LAST colored cell's hour + 1) % 24**.
-   - **Worked Example 1:** Red cells \`[11, 12, 13, 14, 15, 16]\` (6 cells) → \`start: "11:00"\`, \`end: "17:00"\` (NOT 16:00!).
-   - **Worked Example 2:** Red cells \`[17, 18, 19, 20, 21, 22, 23, 0, 1, 2]\` (10 cells) → \`start: "17:00"\`, \`end: "03:00"\` (NOT 02:00!).
-   - **Worked Example 3:** Red cells \`[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0]\` (14 cells) → \`start: "11:00"\`, \`end: "01:00"\` (next day 1 AM).
+4. **START & END HOUR RULE (DO NOT ADD +1, WITH ONE EXCEPTION):**
+   - **start = FIRST colored cell's exact hour label.**
+   - **end = LAST colored cell's exact hour label** (do **NOT** add +1!).
+   - **ONLY EXCEPTION:** If the last colored cell is \`2\` (02:00), set **end = \`03:00\`** because the store closes at 3:00 AM.
+   - **Worked Example 1:** Red cells \`[11, 12, 13, 14, 15, 16]\` → \`start: "11:00"\`, \`end: "16:00"\` (NOT 17:00!).
+   - **Worked Example 2:** Red cells \`[17, 18]\` → \`start: "17:00"\`, \`end: "18:00"\` (NOT 19:00!).
+   - **Worked Example 3:** Red cells \`[17, 18, 19, 20, 21, 22, 23, 0, 1, 2]\` → \`start: "17:00"\`, \`end: "03:00"\` (exception: last cell \`2\` → \`03:00\`).
+   - **Worked Example 4:** Red cells \`[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0]\` → \`start: "11:00"\`, \`end: "00:00"\` (NOT 01:00!).
 5. Color legend:
    - Solid RED fill (自店) = Kashihara (\`"Kashihara"\`)
    - Solid PINK / MAGENTA fill (桜井) = Sakurai (\`"Sakurai"\`)
@@ -151,7 +147,7 @@ Rules:
 - For EVERY session, ALWAYS populate "paintedHours" with the EXACT integer hour labels of the contiguous colored cells in top-to-bottom order (values from 9..23 and 0..3).
 - **SPLIT / 2-SHIFT DAYS (VERY IMPORTANT):** If there is ANY uncolored white gap between two colored blocks on the same day, you MUST create **2 separate objects** in "sessions" (NEVER merge them across a white gap!).
   Example split shift (e.g. red \`9..14\`, white gap \`15..17\`, red \`18..2\`):
-  \`"sessions": [{ "shop": "Kashihara", "paintedHours": [9,10,11,12,13,14], "start": "09:00", "end": "15:00", "code": "自店", "confidence": "high" }, { "shop": "Kashihara", "paintedHours": [18,19,20,21,22,23,0,1,2], "start": "18:00", "end": "03:00", "code": "自店", "confidence": "high" }]\`
+  \`"sessions": [{ "shop": "Kashihara", "paintedHours": [9,10,11,12,13,14], "start": "09:00", "end": "14:00", "code": "自店", "confidence": "high" }, { "shop": "Kashihara", "paintedHours": [18,19,20,21,22,23,0,1,2], "start": "18:00", "end": "03:00", "code": "自店", "confidence": "high" }]\`
 - **CLOSED / OFF DAYS:** If a day has NO solid colored shift cells for the target staff (all cells are white/blank, or marked \`休\` / \`休み\` / \`OFF\` / \`定休\`), set \`"off": true\` and \`"sessions": []\`.
   Example off day: \`{ "dayIndex": 2, "dayJP": "水", "date": 30, "off": true, "sessions": [] }\`.
 - "start" and "end": 24-hour "HH:MM" format. Wrap past midnight to "00:00", "01:00", "02:00", "03:00".
@@ -183,16 +179,18 @@ ${extraInstructions.trim() ? `- Extra notes: ${extraInstructions.trim()}` : ''}
 ### CRITICAL READING RULES
 1. Re-verify the repeated header row inside EVERY day block so you never drift left or right.
 2. Each day block has EXACTLY 19 hourly rows top-to-bottom: \`9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3\`.
-3. Each solid colored cell is 1 FULL HOUR starting at its row label:
-   - start = FIRST colored cell's hour
-   - end = (LAST colored cell's hour + 1) % 24
-   - Example: red \`11..16\` → \`11:00-17:00\` (NOT 16:00!)
-   - Example: red \`17..2\` → \`17:00-03:00\` (NOT 02:00!)
+3. **START & END HOUR RULE (NO +1, EXCEPT 2:00 → 3:00):**
+   - start = FIRST colored cell's exact hour label
+   - end = LAST colored cell's exact hour label (do NOT add +1!)
+   - **ONLY EXCEPTION:** if the last colored cell is \`2\` (02:00), set **end = \`03:00\`** (store closing time).
+   - Example: red \`11..16\` → \`11:00-16:00\` (NOT 17:00!)
+   - Example: red \`17..18\` → \`17:00-18:00\` (NOT 19:00!)
+   - Example: red \`17..2\` → \`17:00-03:00\` (exception: \`2\` → \`03:00\`)
 4. Color legend: solid RED (自店) = Kashihara / 橿原, solid PINK/MAGENTA (桜井) = Sakurai / 桜井. Ignore white/blank cells.
 5. **SPLIT / 2-SHIFT DAYS (VERY IMPORTANT):** If there is ANY uncolored white gap between two colored blocks on the same day, output them as **2 separate shifts** joined with \` / \` (NEVER merge across a white gap!).
    - Example: red \`9..14\`, white gap \`15..17\`, red \`18..2\`
-   - Burmese: \`(<date>)သောကြာ- [Kashihara] မနက် 9:00 - နေ့လယ် 3:00 / [Kashihara] ညနေ 6:00 - မနက် 3:00\`
-   - Japanese: \`<date>(金)- [橿原] 09:00-15:00 / [橿原] 18:00-03:00\`
+   - Burmese: \`(<date>)သောကြာ- [Kashihara] မနက် 9:00 - နေ့လယ် 2:00 / [Kashihara] ညနေ 6:00 - မနက် 3:00\`
+   - Japanese: \`<date>(金)- [橿原] 09:00-14:00 / [橿原] 18:00-03:00\`
 6. **CLOSED / OFF DAYS:** If a day has NO solid colored shift cells for the target staff (white/blank, or 休/休み/OFF), write \`ပိတ်\` (Burmese) and \`休み\` (Japanese). Never skip a day — always output all 7 days (Mon → Sun).
 7. Burmese time period mapping (12-hour format):
    - \`00:00–11:59\` → \`မနက်\` (00 = 12)

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  buildDirectMyJpPrompt,
+  buildScheduleExtractionPrompt,
+} from './ai/aiService.js';
+import { parseJsonResponse } from './ai/modelFallback.js';
+import { cropImageStrip } from './utils/imageCrop.js';
+import {
   DAYS_JP,
   DAYS_MY,
   DEFAULT_SCHEDULE,
@@ -83,6 +89,18 @@ export default function App() {
   // Image scan state (server handles API keys, model fallback, and built-in system prompt)
   const [image, setImage] = useState(null);
   const [imageName, setImageName] = useState('');
+  const [croppedPreview, setCroppedPreview] = useState(null); // { dataUrl, width, height, originalWidth, originalHeight, leftPct, widthPct }
+  const [cropEnabled, setCropEnabled] = useState(
+    savedAiInputs.cropEnabled !== false,
+  );
+  const [cropLeftPct, setCropLeftPct] = useState(
+    typeof savedAiInputs.cropLeftPct === 'number' ? savedAiInputs.cropLeftPct : 0,
+  );
+  const [cropWidthPct, setCropWidthPct] = useState(
+    typeof savedAiInputs.cropWidthPct === 'number' ? savedAiInputs.cropWidthPct : 24,
+  );
+  const [imageFullscreen, setImageFullscreen] = useState(false);
+  const [fullscreenSrc, setFullscreenSrc] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const [provider, setProvider] = useState(
     savedAiInputs.provider === 'groq' ? 'groq' : 'gemini',
@@ -100,6 +118,8 @@ export default function App() {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [scanLogs, setScanLogs] = useState([]);
   const [scanNotice, setScanNotice] = useState(null); // { type: 'success' | 'error' | 'info', message: string, detail?: string }
+  const [showImportBox, setShowImportBox] = useState(false);
+  const [importText, setImportText] = useState('');
 
   const fileInputRef = useRef(null);
   const toastTimerRef = useRef(null);
@@ -154,12 +174,39 @@ export default function App() {
     try {
       localStorage.setItem(
         AI_INPUTS_LS_KEY,
-        JSON.stringify({ provider, staffName, staffColumnNumber, extraNotes }),
+        JSON.stringify({
+          provider,
+          staffName,
+          staffColumnNumber,
+          extraNotes,
+          cropEnabled,
+          cropLeftPct,
+          cropWidthPct,
+        }),
       );
     } catch {
       // Ignore storage errors.
     }
-  }, [provider, staffName, staffColumnNumber, extraNotes]);
+  }, [provider, staffName, staffColumnNumber, extraNotes, cropEnabled, cropLeftPct, cropWidthPct]);
+
+  // Regenerate live cropped strip preview whenever image or crop settings change.
+  useEffect(() => {
+    if (!image || !cropEnabled) {
+      setCroppedPreview(null);
+      return;
+    }
+    let cancelled = false;
+    cropImageStrip(image, { leftPct: cropLeftPct, widthPct: cropWidthPct })
+      .then((result) => {
+        if (!cancelled) setCroppedPreview(result);
+      })
+      .catch(() => {
+        if (!cancelled) setCroppedPreview(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [image, cropEnabled, cropLeftPct, cropWidthPct]);
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type });
@@ -186,6 +233,16 @@ export default function App() {
     },
     [isJP, showToast],
   );
+
+  // Close fullscreen image viewer with Escape key.
+  useEffect(() => {
+    if (!imageFullscreen) return;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setImageFullscreen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [imageFullscreen]);
 
   // Global paste listener so Ctrl+V works anywhere on the page.
   useEffect(() => {
@@ -282,6 +339,110 @@ export default function App() {
     if (!data.ok) throw new Error(data.description || 'Telegram request failed');
   }
 
+  function downloadCroppedImage() {
+    const src = cropEnabled && croppedPreview ? croppedPreview.dataUrl : image;
+    if (!src) return;
+    const link = document.createElement('a');
+    link.href = src;
+    const suffix =
+      cropEnabled && croppedPreview
+        ? `crop-${croppedPreview.leftPct}-${croppedPreview.leftPct + croppedPreview.widthPct}.png`
+        : 'schedule.png';
+    link.download = `shift-${suffix}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    showToast(isJP ? '画像を保存しました' : 'Cropped image downloaded');
+  }
+
+  async function copyPromptInstruction() {
+    const cropNote =
+      cropEnabled && croppedPreview
+        ? `Cropped strip ${croppedPreview.leftPct}%–${croppedPreview.leftPct + croppedPreview.widthPct}% (${croppedPreview.width}×${croppedPreview.height}px)`
+        : 'Full image';
+    const targetLines = [
+      '### TARGET VALUES (from app inputs)',
+      `- Image: ${cropNote}`,
+      `- Staff column name: ${staffName.trim() || '(auto)'}`,
+      `- Table column #: ${String(staffColumnNumber || '').trim() || '(auto)'} (Col 1 = Date/Time, Col 2 = 1st staff, Col 3 = 2nd staff)`,
+      `- Extra notes: ${extraNotes.trim() || '(none)'}`,
+      `- Month: ${monthInfo?.v || '(auto)'}`,
+      `- Start date: ${startDate || '(auto)'}`,
+    ].join('\n');
+
+    const prompt = `${targetLines}\n\n${buildScheduleExtractionPrompt({
+      staffName,
+      staffColumnNumber,
+      extraInstructions: extraNotes,
+      currentMonth: monthInfo?.v || '',
+      currentStartDate: startDate,
+    })}`;
+    await navigator.clipboard.writeText(prompt);
+    showToast(isJP ? 'JSONプロンプトをコピーしました' : 'JSON prompt copied with target values');
+  }
+
+  async function copyDirectMyJpPrompt() {
+    const cropInfo =
+      cropEnabled && croppedPreview
+        ? `cropped strip ${croppedPreview.leftPct}%–${croppedPreview.leftPct + croppedPreview.widthPct}%`
+        : '';
+    const prompt = buildDirectMyJpPrompt({
+      staffName,
+      staffColumnNumber,
+      extraInstructions: extraNotes,
+      currentMonth: monthInfo?.v || '',
+      currentStartDate: startDate,
+      cropInfo,
+    });
+    await navigator.clipboard.writeText(prompt);
+    showToast(isJP ? 'MY+JP直接プロンプトをコピーしました' : 'Direct MY+JP prompt copied');
+  }
+
+  function applyImportedText() {
+    if (!importText.trim()) {
+      const msg = isJP ? 'AIの出力テキストを貼り付けてください。' : 'Paste the AI JSON response first.';
+      setScanNotice({ type: 'error', message: msg });
+      showToast(msg, 'error');
+      return;
+    }
+    try {
+      const parsed = parseJsonResponse(importText);
+      const mapped = mapExtractedToAppState(parsed, days, {
+        extraNotes,
+        currentMonthIndex: monthIndex,
+      });
+      if (mapped.filledCount === 0) {
+        throw new Error(
+          isJP
+            ? '有効なシフト日が見つかりませんでした。'
+            : 'No shift days found in the pasted JSON.',
+        );
+      }
+      if (mapped.monthIndex >= 0) setMonthIndex(mapped.monthIndex);
+      if (mapped.startDate) setStartDate(mapped.startDate);
+      setDays(mapped.days);
+      setHasOutput(false);
+      setShowImportBox(false);
+      setImportText('');
+
+      const colNote = parsed?.columnJustification ? ` · ${parsed.columnJustification}` : '';
+      const doneMsg = isJP
+        ? `取り込み完了${colNote}！内容を確認して「保存して生成する」を押してください。`
+        : `Imported${colNote}! Month, start date & all 7 days filled and saved. Review and click "Save and Generate".`;
+      setScanLogs((logs) => [...logs, { kind: 'success', text: doneMsg }]);
+      setScanNotice({ type: 'success', message: doneMsg });
+      showToast(isJP ? '取り込み完了' : 'Imported — Review & Save');
+      window.setTimeout(
+        () => document.getElementById('scheduleRows')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        60,
+      );
+    } catch (error) {
+      const errMsg = error?.message || 'Could not parse pasted text as JSON.';
+      setScanNotice({ type: 'error', message: errMsg });
+      showToast(errMsg, 'error');
+    }
+  }
+
   function cancelScan() {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -313,9 +474,23 @@ export default function App() {
 
     const startedAt = Date.now();
     setElapsedSec(0);
-    setScanLogs([{ kind: 'info', text: `Sending image to ${provider === 'gemini' ? 'Gemini' : 'Groq'} (Col #${staffColumnNumber || '?'} / ${staffName || 'auto'})…` }]);
     setAiLoading(true);
     setScanNotice(null);
+
+    let imageToSend = image;
+    let initialLog = `Sending full image to ${provider === 'gemini' ? 'Gemini' : 'Groq'} (Col #${staffColumnNumber || '?'} / ${staffName || 'auto'})…`;
+    if (cropEnabled) {
+      try {
+        const strip =
+          croppedPreview ||
+          (await cropImageStrip(image, { leftPct: cropLeftPct, widthPct: cropWidthPct }));
+        imageToSend = strip.dataUrl;
+        initialLog = `Sending cropped strip ${strip.leftPct}%–${strip.leftPct + strip.widthPct}% (${strip.width}×${strip.height}px) to ${provider === 'gemini' ? 'Gemini' : 'Groq'} (Col #${staffColumnNumber || '?'} / ${staffName || 'auto'})…`;
+      } catch {
+        // Fallback to original image if canvas crop fails.
+      }
+    }
+    setScanLogs([{ kind: 'info', text: initialLog }]);
 
     window.clearInterval(scanTimerRef.current);
     scanTimerRef.current = window.setInterval(() => {
@@ -329,7 +504,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           provider,
-          imageDataUrl: image,
+          imageDataUrl: imageToSend,
           staffName,
           staffColumnNumber,
           extraInstructions: extraNotes,
@@ -526,8 +701,15 @@ export default function App() {
 
           <div className="gh-box-body">
             <div
-              className={`image-drop ${dragOver ? 'drag-over' : ''}`}
-              onClick={() => fileInputRef.current?.click()}
+              className={`image-drop ${dragOver ? 'drag-over' : ''} ${image ? 'has-image' : ''}`}
+              onClick={() => {
+                if (image) {
+                  setFullscreenSrc(cropEnabled && croppedPreview ? croppedPreview.dataUrl : image);
+                  setImageFullscreen(true);
+                } else {
+                  fileInputRef.current?.click();
+                }
+              }}
               onDragOver={(event) => {
                 event.preventDefault();
                 setDragOver(true);
@@ -536,7 +718,17 @@ export default function App() {
               onDrop={handleDrop}
             >
               {image ? (
-                <img src={image} alt="Schedule input preview" />
+                <div className="image-preview-wrap">
+                  <img
+                    src={cropEnabled && croppedPreview ? croppedPreview.dataUrl : image}
+                    alt="Schedule input preview"
+                  />
+                  {cropEnabled && croppedPreview && (
+                    <span className="crop-preview-tag">
+                      Strip {croppedPreview.leftPct}%–{croppedPreview.leftPct + croppedPreview.widthPct}% · {croppedPreview.width}×{croppedPreview.height}px
+                    </span>
+                  )}
+                </div>
               ) : (
                 <div>
                   <strong>
@@ -560,17 +752,115 @@ export default function App() {
             {imageName && (
               <div className="image-name">
                 <span>{imageName}</span>
-                <button
-                  onClick={() => {
-                    abortControllerRef.current?.abort();
-                    setImage(null);
-                    setImageName('');
-                    setScanNotice(null);
-                    setScanLogs([]);
-                  }}
-                >
-                  {isJP ? '削除' : 'Remove'}
-                </button>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="image-action-link"
+                    onClick={downloadCroppedImage}
+                  >
+                    ⬇ {isJP ? '保存' : 'Download'}
+                  </button>
+                  <button
+                    type="button"
+                    className="image-action-link"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    {isJP ? '変更' : 'Replace'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      abortControllerRef.current?.abort();
+                      setImage(null);
+                      setImageName('');
+                      setCroppedPreview(null);
+                      setImageFullscreen(false);
+                      setFullscreenSrc('');
+                      setScanNotice(null);
+                      setScanLogs([]);
+                    }}
+                  >
+                    {isJP ? '削除' : 'Remove'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {image && (
+              <div className="crop-panel">
+                <div className="crop-panel-head">
+                  <label className="crop-toggle">
+                    <input
+                      type="checkbox"
+                      checked={cropEnabled}
+                      onChange={(event) => setCropEnabled(event.target.checked)}
+                    />
+                    <span>{isJP ? 'AIに送る範囲を切り抜く（精度UP・高速）' : 'Crop strip for AI (sharper & faster)'}</span>
+                  </label>
+                  <div className="crop-presets">
+                    <button
+                      type="button"
+                      className={cropEnabled && cropLeftPct === 0 && cropWidthPct === 24 ? 'active' : ''}
+                      onClick={() => {
+                        setCropEnabled(true);
+                        setCropLeftPct(0);
+                        setCropWidthPct(24);
+                      }}
+                    >
+                      Left 24%
+                    </button>
+                    <button
+                      type="button"
+                      className={cropEnabled && cropLeftPct === 0 && cropWidthPct === 35 ? 'active' : ''}
+                      onClick={() => {
+                        setCropEnabled(true);
+                        setCropLeftPct(0);
+                        setCropWidthPct(35);
+                      }}
+                    >
+                      Left 35%
+                    </button>
+                    <button
+                      type="button"
+                      className={!cropEnabled ? 'active' : ''}
+                      onClick={() => setCropEnabled(false)}
+                    >
+                      Full
+                    </button>
+                  </div>
+                </div>
+                {cropEnabled && (
+                  <div className="crop-sliders">
+                    <label>
+                      <span>Start: {cropLeftPct}%</span>
+                      <input
+                        type="range"
+                        min="0"
+                        max="80"
+                        step="1"
+                        value={cropLeftPct}
+                        onChange={(event) => {
+                          const nextLeft = Number(event.target.value);
+                          setCropLeftPct(nextLeft);
+                          if (nextLeft + cropWidthPct > 100) {
+                            setCropWidthPct(Math.max(8, 100 - nextLeft));
+                          }
+                        }}
+                      />
+                    </label>
+                    <label>
+                      <span>Width: {cropWidthPct}%</span>
+                      <input
+                        type="range"
+                        min="10"
+                        max={100 - cropLeftPct}
+                        step="1"
+                        value={cropWidthPct}
+                        onChange={(event) => setCropWidthPct(Number(event.target.value))}
+                      />
+                    </label>
+                  </div>
+                )}
               </div>
             )}
 
@@ -631,6 +921,40 @@ export default function App() {
                 </button>
               )}
             </div>
+
+            <div className="ai-tools-row">
+              <button type="button" className="ai-tool-btn" onClick={copyDirectMyJpPrompt}>
+                ⧉ {isJP ? 'MY+JP直接出力' : 'Copy MY+JP Prompt'}
+              </button>
+               <button type="button" className="ai-tool-btn" onClick={copyPromptInstruction}>
+                ⧉ {isJP ? 'JSONプロンプト' : 'Copy JSON Prompt'}
+              </button>
+              <button
+                type="button"
+                className={`ai-tool-btn ${showImportBox ? 'active' : ''}`}
+                onClick={() => setShowImportBox((v) => !v)}
+              >
+                ⤓ {isJP ? 'AI出力を取込' : 'Import AI Result'}
+              </button>
+            </div>
+
+            {showImportBox && (
+              <div className="ai-import-box">
+                <textarea
+                  value={importText}
+                  onChange={(event) => setImportText(event.target.value)}
+                  placeholder='Paste the JSON output from another AI chat here (markdown ```json fences are OK)…'
+                />
+                <div className="ai-import-actions">
+                  <button type="button" className="copy-btn" onClick={() => setShowImportBox(false)}>
+                    {isJP ? '閉じる' : 'Cancel'}
+                  </button>
+                  <button type="button" className="retry-scan-btn" onClick={applyImportedText}>
+                    ✓ {isJP ? '読み込んで自動入力' : 'Apply & Fill Fields'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {scanLogs.length > 0 && (
               <div className="scan-log" role="log" aria-live="polite">
@@ -1059,10 +1383,50 @@ export default function App() {
         )}
       </div>
 
+      {image && !imageFullscreen && (
+        <button
+          type="button"
+          className="image-fab-global"
+          onClick={() => {
+            setFullscreenSrc(image);
+            setImageFullscreen(true);
+          }}
+          title={isJP ? '画像を全画面で表示' : 'View schedule image full screen'}
+          aria-label="View schedule image full screen"
+        >
+          <span aria-hidden="true">⤢</span>
+          <span>{isJP ? '画像' : 'Image'}</span>
+        </button>
+      )}
+
+      {imageFullscreen && image && (
+        <div
+          className="image-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full screen schedule image"
+          onClick={() => setImageFullscreen(false)}
+        >
+          <button
+            type="button"
+            className="image-lightbox-close"
+            onClick={() => setImageFullscreen(false)}
+            aria-label="Close full screen image"
+          >
+            ✕ {isJP ? '閉じる (Esc)' : 'Close (Esc)'}
+          </button>
+          <img
+            src={fullscreenSrc || image}
+            alt="Full screen schedule preview"
+            onClick={(event) => event.stopPropagation()}
+          />
+        </div>
+      )}
+
       {toast.message && (
         <div
           id="saveToast"
-          className={`show ${toast.type === 'error' ? 'toast-error' : ''}`}
+          className={`show ${toast.type === 'error' ? 'toast-error' : ''} ${image && !imageFullscreen ? 'above-fab' : ''}`}
         >
           {toast.type === 'error' ? '⚠ ' : '✓ '}
           {toast.message}

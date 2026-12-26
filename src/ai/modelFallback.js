@@ -111,7 +111,7 @@ export function classifyError(error, provider) {
 
   if (
     [500, 502, 503, 504].includes(status) ||
-    /overloaded|high demand|unavailable/i.test(message)
+    /overloaded|high demand|unavailable|timed? ?out|timeout/i.test(message)
   ) {
     return { kind: 'overloaded', cooldownMs: 30_000 };
   }

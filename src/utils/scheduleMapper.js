@@ -124,59 +124,85 @@ function parseTime24(rawTime, fallbackH = '18', fallbackM = '00') {
 
 const DAY_SLOT_ORDER = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3];
 
-function deriveTimesFromPaintedHours(paintedHours) {
+function splitPaintedHoursIntoRuns(paintedHours) {
   if (!Array.isArray(paintedHours) || paintedHours.length === 0) return null;
-  const indices = paintedHours
-    .map((v) => {
-      const n = Number(v);
-      if (!Number.isFinite(n)) return -1;
-      const wrapped = ((Math.trunc(n) % 24) + 24) % 24;
-      return DAY_SLOT_ORDER.indexOf(wrapped);
-    })
-    .filter((i) => i >= 0)
-    .sort((a, b) => a - b);
+  const indices = Array.from(
+    new Set(
+      paintedHours
+        .map((v) => {
+          const n = Number(v);
+          if (!Number.isFinite(n)) return -1;
+          const wrapped = ((Math.trunc(n) % 24) + 24) % 24;
+          return DAY_SLOT_ORDER.indexOf(wrapped);
+        })
+        .filter((i) => i >= 0),
+    ),
+  ).sort((a, b) => a - b);
 
   if (indices.length === 0) return null;
-  const firstHour = DAY_SLOT_ORDER[indices[0]];
-  const lastHour = DAY_SLOT_ORDER[indices[indices.length - 1]];
-  // Each painted cell is a 1-hour slot starting at that row label, so end = (last + 1) % 24.
-  const endHour = (lastHour + 1) % 24;
 
-  return {
-    startH24: String(firstHour).padStart(2, '0'),
-    startM: '00',
-    endH24: String(endHour).padStart(2, '0'),
-    endM: '00',
-  };
+  // Group contiguous indices so any white gap automatically becomes a separate session!
+  const runs = [];
+  let startIdx = indices[0];
+  let prevIdx = indices[0];
+  for (let i = 1; i < indices.length; i += 1) {
+    if (indices[i] === prevIdx + 1) {
+      prevIdx = indices[i];
+    } else {
+      runs.push([startIdx, prevIdx]);
+      startIdx = indices[i];
+      prevIdx = indices[i];
+    }
+  }
+  runs.push([startIdx, prevIdx]);
+
+  return runs.map(([sIdx, eIdx]) => {
+    const firstHour = DAY_SLOT_ORDER[sIdx];
+    const lastHour = DAY_SLOT_ORDER[eIdx];
+    // Each painted cell is a 1-hour slot starting at that row label, so end = (last + 1) % 24.
+    const endHour = (lastHour + 1) % 24;
+    return {
+      startH24: String(firstHour).padStart(2, '0'),
+      startM: '00',
+      endH24: String(endHour).padStart(2, '0'),
+      endM: '00',
+    };
+  });
 }
 
-function normalizeSession(rawSession) {
+function normalizeSessions(rawSession) {
   const shopIdx = normalizeShopIndex(rawSession?.shop || rawSession?.code);
-  const derived = deriveTimesFromPaintedHours(rawSession?.paintedHours);
+  const runs = splitPaintedHoursIntoRuns(rawSession?.paintedHours);
 
-  const start = derived
-    ? { h24: derived.startH24, min: derived.startM }
-    : parseTime24(rawSession?.start, '18', '00');
-  const end = derived
-    ? { h24: derived.endH24, min: derived.endM }
-    : parseTime24(rawSession?.end, '03', '00');
+  const timeRanges = runs
+    ? runs.map((r) => ({
+        start: { h24: r.startH24, min: r.startM },
+        end: { h24: r.endH24, min: r.endM },
+      }))
+    : [
+        {
+          start: parseTime24(rawSession?.start, '18', '00'),
+          end: parseTime24(rawSession?.end, '03', '00'),
+        },
+      ];
 
-  const startMy = convert24ToBurmese(start.h24);
-  const endMy = convert24ToBurmese(end.h24);
-
-  return {
-    shop: SHOPS_EN[shopIdx],
-    startH: startMy.hour12,
-    startP: startMy.period,
-    endH: endMy.hour12,
-    endP: endMy.period,
-    startH24: start.h24,
-    startM: start.min,
-    endH24: end.h24,
-    endM: end.min,
-    confidence: rawSession?.confidence || 'high',
-    code: rawSession?.code || '',
-  };
+  return timeRanges.map(({ start, end }) => {
+    const startMy = convert24ToBurmese(start.h24);
+    const endMy = convert24ToBurmese(end.h24);
+    return {
+      shop: SHOPS_EN[shopIdx],
+      startH: startMy.hour12,
+      startP: startMy.period,
+      endH: endMy.hour12,
+      endP: endMy.period,
+      startH24: start.h24,
+      startM: start.min,
+      endH24: end.h24,
+      endM: end.min,
+      confidence: rawSession?.confidence || 'high',
+      code: rawSession?.code || '',
+    };
+  });
 }
 
 const JP_DAY_TO_INDEX = {
@@ -257,10 +283,11 @@ export function mapExtractedToAppState(extracted, fallbackDays = DEFAULT_SCHEDUL
     if (idx < 0 || idx > 6) return;
 
     const rawSessions = Array.isArray(entry?.sessions) ? entry.sessions : [];
-    const isOff = Boolean(entry?.off) || rawSessions.length === 0;
+    const expandedSessions = rawSessions.flatMap(normalizeSessions);
+    const isOff = Boolean(entry?.off) || expandedSessions.length === 0;
     mappedDays[idx] = {
       off: isOff,
-      sessions: isOff ? [{ ...DEFAULT_SESSION }] : rawSessions.map(normalizeSession),
+      sessions: isOff ? [{ ...DEFAULT_SESSION }] : expandedSessions,
     };
     filledCount += 1;
   });

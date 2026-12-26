@@ -15,7 +15,7 @@ export const GROQ_VISION_MODELS = [
 
 export const GROQ_DISCOVERED_LS_KEY = 'shift_schedule_groq_discovered_model';
 
-const PER_MODEL_TIMEOUT_MS = 30_000;
+const PER_MODEL_TIMEOUT_MS = 45_000;
 
 function makeApiError(message, status) {
   const err = new Error(message);
@@ -147,12 +147,82 @@ Schema:
 }
 
 Rules:
-- ALWAYS include all 7 days ordered Monday (dayIndex 0, "月") through Sunday (dayIndex 6, "日").
+- ALWAYS include all 7 days ordered Monday (dayIndex 0, "月") through Sunday (dayIndex 6, "日"). Never omit an off day.
 - For EVERY session, ALWAYS populate "paintedHours" with the EXACT integer hour labels of the contiguous colored cells in top-to-bottom order (values from 9..23 and 0..3).
-- Split shifts (an uncolored white gap between two colored blocks on the same day) MUST be separate objects in "sessions".
-- If a day has NO colored cells for the target staff, set "off": true and "sessions": [].
+- **SPLIT / 2-SHIFT DAYS (VERY IMPORTANT):** If there is ANY uncolored white gap between two colored blocks on the same day, you MUST create **2 separate objects** in "sessions" (NEVER merge them across a white gap!).
+  Example split shift (e.g. red \`9..14\`, white gap \`15..17\`, red \`18..2\`):
+  \`"sessions": [{ "shop": "Kashihara", "paintedHours": [9,10,11,12,13,14], "start": "09:00", "end": "15:00", "code": "自店", "confidence": "high" }, { "shop": "Kashihara", "paintedHours": [18,19,20,21,22,23,0,1,2], "start": "18:00", "end": "03:00", "code": "自店", "confidence": "high" }]\`
+- **CLOSED / OFF DAYS:** If a day has NO solid colored shift cells for the target staff (all cells are white/blank, or marked \`休\` / \`休み\` / \`OFF\` / \`定休\`), set \`"off": true\` and \`"sessions": []\`.
+  Example off day: \`{ "dayIndex": 2, "dayJP": "水", "date": 30, "off": true, "sessions": [] }\`.
 - "start" and "end": 24-hour "HH:MM" format. Wrap past midnight to "00:00", "01:00", "02:00", "03:00".
 - "shop": "Kashihara" (red/自店), "Sakurai" (pink/桜井), or "Kashihara / Sakurai".`;
+}
+
+export function buildDirectMyJpPrompt({
+  staffName = '',
+  staffColumnNumber = '',
+  extraInstructions = '',
+  currentMonth = '',
+  currentStartDate = '',
+  cropInfo = '',
+}) {
+  const colText = String(staffColumnNumber || '').trim() || '3';
+  const nameText = staffName.trim() || 'テッ';
+  const monthText = currentMonth || `${new Date().getMonth() + 1}月`;
+  const startText = currentStartDate || '(read from Monday row)';
+
+  return `You are a precision shift-schedule OCR assistant. Read the attached shift-grid image${cropInfo ? ` (${cropInfo})` : ''} and output the FINAL schedule directly in BOTH Burmese and Japanese format.
+
+### TARGET VALUES
+- Staff column name: ${nameText}
+- Table column #: ${colText} (Col 1 = Date/Time axis, Col 2 = 1st staff column, Col 3 = 2nd staff column)
+- Month hint: ${monthText}
+- Start date hint: ${startText}
+${extraInstructions.trim() ? `- Extra notes: ${extraInstructions.trim()}` : ''}
+
+### CRITICAL READING RULES
+1. Re-verify the repeated header row inside EVERY day block so you never drift left or right.
+2. Each day block has EXACTLY 19 hourly rows top-to-bottom: \`9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3\`.
+3. Each solid colored cell is 1 FULL HOUR starting at its row label:
+   - start = FIRST colored cell's hour
+   - end = (LAST colored cell's hour + 1) % 24
+   - Example: red \`11..16\` → \`11:00-17:00\` (NOT 16:00!)
+   - Example: red \`17..2\` → \`17:00-03:00\` (NOT 02:00!)
+4. Color legend: solid RED (自店) = Kashihara / 橿原, solid PINK/MAGENTA (桜井) = Sakurai / 桜井. Ignore white/blank cells.
+5. **SPLIT / 2-SHIFT DAYS (VERY IMPORTANT):** If there is ANY uncolored white gap between two colored blocks on the same day, output them as **2 separate shifts** joined with \` / \` (NEVER merge across a white gap!).
+   - Example: red \`9..14\`, white gap \`15..17\`, red \`18..2\`
+   - Burmese: \`(<date>)သောကြာ- [Kashihara] မနက် 9:00 - နေ့လယ် 3:00 / [Kashihara] ညနေ 6:00 - မနက် 3:00\`
+   - Japanese: \`<date>(金)- [橿原] 09:00-15:00 / [橿原] 18:00-03:00\`
+6. **CLOSED / OFF DAYS:** If a day has NO solid colored shift cells for the target staff (white/blank, or 休/休み/OFF), write \`ပိတ်\` (Burmese) and \`休み\` (Japanese). Never skip a day — always output all 7 days (Mon → Sun).
+7. Burmese time period mapping (12-hour format):
+   - \`00:00–11:59\` → \`မနက်\` (00 = 12)
+   - \`12:00–15:59\` → \`နေ့လယ်\` (12 = 12, 13 = 1, 14 = 2, 15 = 3)
+   - \`16:00–18:59\` → \`ညနေ\` (16 = 4, 17 = 5, 18 = 6)
+   - \`19:00–23:59\` → \`ည\` (19 = 7, 20 = 8, 21 = 9, 22 = 10, 23 = 11)
+
+### EXACT OUTPUT FORMAT (Return ONLY these two formatted blocks)
+
+🇲🇲 Burmese:
+<Burmese Month> <start> to <end> - <year> အချိန်ဇယား
+
+(<date>)တနင်္လာ- [Kashihara] <period> <h>:00 - <period> <h>:00
+(<date>)အင်္ဂါ- ပိတ်
+(<date>)ဗုဒ္ဓဟူး- ...
+(<date>)ကြာသပတေး- ...
+(<date>)သောကြာ- ...
+(<date>)စနေ- ...
+(<date>)တနင်္ဂနွေ- ...
+
+🇯🇵 日本語:
+<Month> <start>日 〜 <end>日 シフト表
+
+<date>(月)- [橿原] HH:00-HH:00
+<date>(火)- 休み
+<date>(水)- ...
+<date>(木)- ...
+<date>(金)- ...
+<date>(土)- ...
+<date>(日)- ...`;
 }
 
 function getOrderedGeminiModels(preferredModel) {
@@ -184,6 +254,15 @@ async function callGemini({ apiKey, model, prompt, imageDataUrl, signal }) {
 
   const timed = createTimedSignal(signal);
   try {
+    const generationConfig = {
+      responseMimeType: 'application/json',
+      temperature: 0,
+    };
+    // Cap thinking tokens on Flash models so dense grid OCR stays fast instead of timing out.
+    if (!model.includes('lite')) {
+      generationConfig.thinkingConfig = { thinkingBudget: 512 };
+    }
+
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {
@@ -195,10 +274,7 @@ async function callGemini({ apiKey, model, prompt, imageDataUrl, signal }) {
         },
         body: JSON.stringify({
           contents: [{ role: 'user', parts }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0,
-          },
+          generationConfig,
         }),
       },
     );

@@ -33,9 +33,9 @@ import {
 
 const LS_KEY = 'shift_schedule_v4';
 const AI_INPUTS_LS_KEY = 'shift_schedule_ai_inputs_v1';
-const DEFAULT_STAFF_NAME = 'テッ';
-// Counts ALL table columns from left edge: Col 1 = Date/Time axis, Col 2 = 佐竹, Col 3 = テッ
-const DEFAULT_STAFF_COL_NUMBER = '3';
+const DEFAULT_STAFF_NAME = 'アウン';
+// Counts ALL table columns from left edge: Col 1 = Date/Time axis, Col 2 = 佐竹, Col 3 = テッ Col 4 = アウン
+const DEFAULT_STAFF_COL_NUMBER = '4';
 const DEFAULT_EXTRA_NOTES = `Month is ${new Date().getMonth() + 1}月, red=Kashihara, pink=Sakurai`;
 
 function readSavedState() {
@@ -871,7 +871,7 @@ export default function App() {
                   <input
                     value={staffName}
                     onChange={(event) => setStaffName(event.target.value)}
-                    placeholder="e.g. テッ"
+                    placeholder="e.g. アウン"
                   />
                   <input
                     type="number"
@@ -880,10 +880,10 @@ export default function App() {
                     value={staffColumnNumber}
                     onChange={(event) => setStaffColumnNumber(event.target.value)}
                     placeholder="Col #"
-                    title="Count all columns from left edge: Col 1 = Date/Time, Col 2 = 佐竹, Col 3 = テッ"
+                    title="Count all columns from left edge: Col 1 = Date/Time, Col 2 = 佐竹, Col 3 = テッ, Col 4 = アウン"
                   />
                 </div>
-                <span className="ai-hint">Col 1 = Date/Time · Col 2 = 佐竹 · Col 3 = テッ</span>
+                <span className="ai-hint">Col 1 = Date/Time · Col 2 = 佐竹 · Col 3 = テッ · Col 4 = アウン</span>
               </label>
               <label>
                 Extra notes (optional)

@@ -163,7 +163,7 @@ export function buildDirectMyJpPrompt({
   cropInfo = '',
 }) {
   const colText = String(staffColumnNumber || '').trim() || '3';
-  const nameText = staffName.trim() || 'テッ';
+  const nameText = staffName.trim() || 'アウン';
   const monthText = currentMonth || `${new Date().getMonth() + 1}月`;
   const startText = currentStartDate || '(read from Monday row)';
 

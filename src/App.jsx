@@ -6,6 +6,11 @@ import {
 import { parseJsonResponse } from './ai/modelFallback.js';
 import { cropImageStrip } from './utils/imageCrop.js';
 import {
+  clearPersistedImage,
+  loadPersistedImage,
+  savePersistedImage,
+} from './utils/imageStore.js';
+import {
   DAYS_JP,
   DAYS_MY,
   DEFAULT_SCHEDULE,
@@ -189,6 +194,19 @@ export default function App() {
     }
   }, [provider, staffName, staffColumnNumber, extraNotes, cropEnabled, cropLeftPct, cropWidthPct]);
 
+  // Restore persisted schedule image from IndexedDB on page load.
+  useEffect(() => {
+    let active = true;
+    loadPersistedImage().then((record) => {
+      if (!active || !record?.dataUrl) return;
+      setImage(record.dataUrl);
+      setImageName(record.name || 'saved-schedule.png');
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Regenerate live cropped strip preview whenever image or crop settings change.
   useEffect(() => {
     if (!image || !cropEnabled) {
@@ -226,8 +244,10 @@ export default function App() {
         return;
       }
       const dataUrl = await makeDataUrl(file);
+      const nextName = file.name || 'pasted-schedule.png';
       setImage(dataUrl);
-      setImageName(file.name || 'pasted-schedule.png');
+      setImageName(nextName);
+      savePersistedImage(dataUrl, nextName);
       setScanNotice(null);
       showToast(isJP ? '画像を読み込みました' : 'Image ready');
     },
@@ -774,6 +794,7 @@ export default function App() {
                       setImage(null);
                       setImageName('');
                       setCroppedPreview(null);
+                      clearPersistedImage();
                       setImageFullscreen(false);
                       setFullscreenSrc('');
                       setScanNotice(null);
